@@ -1,0 +1,253 @@
+{{- $root := . -}}
+{{- $vms := list -}}
+{{- range $vm := .Values.vms }}
+{{- $vms = append $vms $vm -}}
+{{- end }}
+{{- range $path, $_ := .Files.Glob "port-vms/*.yaml" }}
+{{- $doc := $.Files.Get $path | fromYaml }}
+{{- if $doc }}
+{{- if hasKey $doc "vm" }}
+{{- $vms = append $vms $doc.vm -}}
+{{- else if hasKey $doc "vms" }}
+{{- range $vm := $doc.vms }}
+{{- $vms = append $vms $vm -}}
+{{- end }}
+{{- else }}
+{{- $vms = append $vms $doc -}}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $vm := $vms }}
+{{- if ne $vm.enabled false }}
+{{- $name := required "vms[].name is required" $vm.name -}}
+{{- $type := required (printf "vms[%s].type is required" $name) $vm.type -}}
+{{- $namespace := default $root.Values.defaults.namespace $vm.namespace -}}
+{{- $cpu := default dict $vm.cpu -}}
+{{- $storageDefaults := default dict $root.Values.defaults.storage -}}
+{{- $networkDefaults := default dict $root.Values.defaults.network -}}
+{{- $network := default dict $vm.network -}}
+{{- if and $network.name $network.interfaceName (ne $network.name $network.interfaceName) }}
+{{- fail (printf "vms[%s].network.name and vms[%s].network.interfaceName must match; use network.attachmentName instead" $name $name) }}
+{{- end }}
+{{- if and $networkDefaults.name $networkDefaults.interfaceName (ne $networkDefaults.name $networkDefaults.interfaceName) }}
+{{- fail "defaults.network.name and defaults.network.interfaceName must match; use defaults.network.attachmentName instead" }}
+{{- end }}
+{{- $networkAttachmentName := coalesce $network.attachmentName $network.name $network.interfaceName $networkDefaults.attachmentName $networkDefaults.name $networkDefaults.interfaceName -}}
+{{- if not $networkAttachmentName }}
+{{- fail (printf "vms[%s].network.attachmentName is required when no network default is set" $name) }}
+{{- end }}
+{{- if contains "/" $networkAttachmentName }}
+{{- fail (printf "vms[%s].network.attachmentName must not contain '/': %s" $name $networkAttachmentName) }}
+{{- end }}
+{{- $networkType := coalesce $network.type $networkDefaults.type -}}
+{{- if not $networkType }}
+{{- if or $network.networkName $network.multusNetworkName }}
+{{- $networkType = "multus" -}}
+{{- else if hasKey $network "pod" }}
+{{- if $network.pod }}
+{{- $networkType = "pod" -}}
+{{- else }}
+{{- $networkType = "multus" -}}
+{{- end }}
+{{- else if hasKey $networkDefaults "pod" }}
+{{- if $networkDefaults.pod }}
+{{- $networkType = "pod" -}}
+{{- else }}
+{{- $networkType = "multus" -}}
+{{- end }}
+{{- else }}
+{{- $networkType = "pod" -}}
+{{- end }}
+{{- end }}
+{{- if and (ne $networkType "pod") (ne $networkType "multus") }}
+{{- fail (printf "vms[%s].network.type must be one of: pod, multus" $name) }}
+{{- end }}
+{{- $multusNetworkName := coalesce $network.networkName $network.multusNetworkName -}}
+{{- if and (eq $networkType "multus") (not $multusNetworkName) }}
+{{- fail (printf "vms[%s].network.networkName is required when network.type is multus" $name) }}
+{{- end }}
+{{- if and (eq $networkType "pod") $multusNetworkName }}
+{{- fail (printf "vms[%s].network.networkName is only valid when network.type is multus" $name) }}
+{{- end }}
+{{- if and (eq $networkType "multus") (hasKey $network "masquerade") $network.masquerade }}
+{{- fail (printf "vms[%s].network.masquerade cannot be true when network.type is multus" $name) }}
+{{- end }}
+{{- $rootDisk := default dict $vm.rootDisk -}}
+{{- $rootDiskName := default (printf "%s-root" $name) $rootDisk.name -}}
+{{- $rootDiskAccessModes := default $storageDefaults.accessModes $rootDisk.accessModes -}}
+{{- $rootDiskVolumeMode := default $storageDefaults.volumeMode $rootDisk.volumeMode -}}
+{{- $rootDiskStorageClassName := default $storageDefaults.rootStorageClassName $rootDisk.storageClassName -}}
+{{- if and $rootDisk.imageName (not $rootDisk.storageClassName) }}
+{{- $rootDiskStorageClassName = printf "longhorn-%s" $rootDisk.imageName -}}
+{{- end }}
+{{- if eq $type "cloudInit" }}
+{{- $cloudInit := default dict $vm.cloudInit }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ default (printf "%s-cloudinit" $name) $cloudInit.secretName | quote }}
+  namespace: {{ $namespace | quote }}
+type: Opaque
+stringData:
+  userdata: |
+{{ required (printf "vms[%s].cloudInit.userData is required" $name) $cloudInit.userData | trim | indent 4 }}
+  networkdata: |
+{{ required (printf "vms[%s].cloudInit.networkData is required" $name) $cloudInit.networkData | trim | indent 4 }}
+{{- else if ne $type "iso" }}
+{{- fail (printf "vms[%s].type must be one of: iso, cloudInit" $name) }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $rootDiskName | quote }}
+  namespace: {{ $namespace | quote }}
+  annotations:
+{{- if $rootDisk.imageId }}
+    harvesterhci.io/imageId: {{ $rootDisk.imageId | quote }}
+{{- end }}
+    volume.beta.kubernetes.io/storage-provisioner: driver.longhorn.io
+    volume.kubernetes.io/storage-provisioner: driver.longhorn.io
+{{- with $rootDisk.annotations }}
+{{ toYaml . | nindent 4 }}
+{{- end }}
+spec:
+  accessModes:
+{{- range $rootDiskAccessModes }}
+    - {{ . | quote }}
+{{- end }}
+  resources:
+    requests:
+      storage: {{ required (printf "vms[%s].rootDisk.size is required" $name) $rootDisk.size | quote }}
+  storageClassName: {{ required (printf "vms[%s].rootDisk.storageClassName is required or rootDisk.imageName must be set" $name) $rootDiskStorageClassName | quote }}
+  volumeMode: {{ $rootDiskVolumeMode | quote }}
+{{- if eq $type "iso" }}
+{{- $installerIso := default dict $vm.installerIso }}
+{{- $installerIsoName := default (printf "%s-installer-iso" $name) $installerIso.name }}
+{{- $installerIsoAccessModes := default $storageDefaults.accessModes $installerIso.accessModes }}
+{{- $installerIsoVolumeMode := default $storageDefaults.volumeMode $installerIso.volumeMode }}
+{{- $installerIsoStorageClassName := default (printf "longhorn-%s" (required (printf "vms[%s].installerIso.imageName is required" $name) $installerIso.imageName)) $installerIso.storageClassName }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $installerIsoName | quote }}
+  namespace: {{ $namespace | quote }}
+  annotations:
+    harvesterhci.io/imageId: {{ required (printf "vms[%s].installerIso.imageId is required" $name) $installerIso.imageId | quote }}
+    volume.beta.kubernetes.io/storage-provisioner: driver.longhorn.io
+    volume.kubernetes.io/storage-provisioner: driver.longhorn.io
+{{- with $installerIso.annotations }}
+{{ toYaml . | nindent 4 }}
+{{- end }}
+spec:
+  accessModes:
+{{- range $installerIsoAccessModes }}
+    - {{ . | quote }}
+{{- end }}
+  resources:
+    requests:
+      storage: {{ required (printf "vms[%s].installerIso.size is required" $name) $installerIso.size | quote }}
+  storageClassName: {{ $installerIsoStorageClassName | quote }}
+  volumeMode: {{ $installerIsoVolumeMode | quote }}
+{{- end }}
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $namespace | quote }}
+{{- with $vm.labels }}
+  labels:
+{{ toYaml . | nindent 4 }}
+{{- end }}
+{{- with $vm.annotations }}
+  annotations:
+{{ toYaml . | nindent 4 }}
+{{- end }}
+spec:
+  runStrategy: {{ default $root.Values.defaults.runStrategy $vm.runStrategy | quote }}
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: {{ $name | quote }}
+{{- with $vm.podLabels }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+{{- with $vm.podAnnotations }}
+      annotations:
+{{ toYaml . | nindent 8 }}
+{{- end }}
+    spec:
+      domain:
+        cpu:
+          cores: {{ default $root.Values.defaults.cpu.cores $cpu.cores }}
+          sockets: {{ default $root.Values.defaults.cpu.sockets $cpu.sockets }}
+          threads: {{ default $root.Values.defaults.cpu.threads $cpu.threads }}
+        memory:
+          guest: {{ default $root.Values.defaults.memory $vm.memory }}
+        machine:
+          type: {{ default $root.Values.defaults.machineType $vm.machineType | quote }}
+        devices:
+          disks:
+{{- if eq $type "iso" }}
+            - name: installercdrom
+              bootOrder: 1
+              cdrom:
+                bus: sata
+                readonly: true
+            - name: rootdisk
+              bootOrder: 2
+              disk:
+                bus: virtio
+{{- else }}
+            - name: rootdisk
+              bootOrder: 1
+              disk:
+                bus: virtio
+            - name: cloudinitdisk
+              disk:
+                bus: virtio
+{{- end }}
+          interfaces:
+            - name: {{ $networkAttachmentName | quote }}
+{{- if eq $networkType "pod" }}
+              masquerade: {}
+{{- else if eq $networkType "multus" }}
+              bridge: {}
+{{- end }}
+        resources:
+          requests:
+            memory: {{ default $root.Values.defaults.requestMemory $vm.requestMemory | quote }}
+      networks:
+        - name: {{ $networkAttachmentName | quote }}
+{{- if eq $networkType "pod" }}
+          pod: {}
+{{- else if eq $networkType "multus" }}
+          multus:
+            networkName: {{ $multusNetworkName | quote }}
+{{- end }}
+      terminationGracePeriodSeconds: {{ default $root.Values.defaults.terminationGracePeriodSeconds $vm.terminationGracePeriodSeconds }}
+      volumes:
+{{- if eq $type "iso" }}
+{{- $installerIso := default dict $vm.installerIso }}
+        - name: installercdrom
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-installer-iso" $name) $installerIso.name | quote }}
+            readOnly: true
+{{- end }}
+        - name: rootdisk
+          persistentVolumeClaim:
+            claimName: {{ $rootDiskName | quote }}
+{{- if eq $type "cloudInit" }}
+{{- $cloudInit := default dict $vm.cloudInit }}
+        - name: cloudinitdisk
+          cloudInitNoCloud:
+            secretRef:
+              name: {{ default (printf "%s-cloudinit" $name) $cloudInit.secretName | quote }}
+            networkDataSecretRef:
+              name: {{ default (printf "%s-cloudinit" $name) $cloudInit.secretName | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

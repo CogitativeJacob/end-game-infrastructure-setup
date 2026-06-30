@@ -1,0 +1,160 @@
+{
+  "identifier": "create_rancher_cluster",
+  "title": "Create Rancher Cluster",
+  "description": "Create a Harvester-backed RKE2 cluster by opening a Terraform catalog PR.",
+  "trigger": {
+    "type": "self-service",
+    "operation": "CREATE",
+    "userInputs": {
+      "properties": {
+        "cluster_name": {
+          "type": "string",
+          "title": "Cluster name"
+        },
+        "environment": {
+          "type": "string",
+          "title": "Environment",
+          "default": "lab",
+          "enum": [
+            "lab",
+            "dev",
+            "test"
+          ]
+        },
+        "base_domain": {
+          "type": "string",
+          "title": "Base domain",
+          "default": "example.com"
+        },
+        "metallb_addresses": {
+          "type": "string",
+          "title": "MetalLB addresses",
+          "default": "192.0.2.200-192.0.2.210"
+        },
+        "enable_observability_stack": {
+          "type": "boolean",
+          "title": "Enable observability",
+          "default": true
+        },
+        "observability_storage_class": {
+          "type": "string",
+          "title": "Observability storage class",
+          "default": "longhorn"
+        },
+        "observability_object_storage_endpoint": {
+          "type": "string",
+          "title": "Object storage endpoint",
+          "default": "198.51.100.60:9000"
+        },
+        "observability_object_storage_region": {
+          "type": "string",
+          "title": "Object storage region",
+          "default": "us-east-1"
+        },
+        "observability_object_storage_insecure": {
+          "type": "boolean",
+          "title": "Object storage insecure",
+          "default": true
+        },
+        "harvester_image_name": {
+          "type": "string",
+          "title": "Harvester image",
+          "default": "default/ubuntu-24-04-rke2"
+        },
+        "harvester_network_name": {
+          "type": "string",
+          "title": "Harvester network",
+          "default": "default/main"
+        },
+        "harvester_cloud_credential_secret_name": {
+          "type": "string",
+          "title": "Cloud credential secret",
+          "default": "cattle-global-data:cc-example"
+        },
+        "harvester_vm_namespace": {
+          "type": "string",
+          "title": "Harvester VM namespace",
+          "default": "default"
+        },
+        "harvester_ssh_user": {
+          "type": "string",
+          "title": "SSH user",
+          "default": "ubuntu"
+        },
+        "rke2_version": {
+          "type": "string",
+          "title": "RKE2 version",
+          "default": "v1.34.6+rke2r3"
+        },
+        "machine_pool_name": {
+          "type": "string",
+          "title": "Machine pool name",
+          "default": "all-roles"
+        },
+        "machine_pool_quantity": {
+          "type": "string",
+          "title": "Machine pool quantity",
+          "default": "3"
+        },
+        "machine_pool_cpu": {
+          "type": "string",
+          "title": "Machine pool CPU",
+          "default": "4"
+        },
+        "machine_pool_memory_gi": {
+          "type": "string",
+          "title": "Machine pool memory Gi",
+          "default": "8"
+        },
+        "machine_pool_disk_gi": {
+          "type": "string",
+          "title": "Machine pool disk Gi",
+          "default": "60"
+        },
+        "machine_pool_role_etcd": {
+          "type": "boolean",
+          "title": "etcd role",
+          "default": true
+        },
+        "machine_pool_role_control_plane": {
+          "type": "boolean",
+          "title": "Control plane role",
+          "default": true
+        },
+        "machine_pool_role_worker": {
+          "type": "boolean",
+          "title": "Worker role",
+          "default": true
+        }
+      },
+      "required": [
+        "cluster_name",
+        "environment",
+        "base_domain",
+        "metallb_addresses",
+        "harvester_image_name",
+        "harvester_network_name",
+        "harvester_cloud_credential_secret_name",
+        "rke2_version"
+      ]
+    }
+  },
+  "invocationMethod": {
+    "type": "INTEGRATION_ACTION",
+    "integrationActionType": "dispatch_workflow",
+    "integrationActionExecutionProperties": {
+      "org": "example",
+      "repo": "end-game-infrastructure-setup",
+      "workflow": "create-rancher-cluster.yml",
+      "reportWorkflowStatus": true,
+      "workflowInputs": {
+        "{{ spreadValue() }}": "{{ .inputs }}",
+        "port_context": {
+          "runId": "{{ .run.id }}",
+          "blueprint": "{{ .action.blueprint }}",
+          "entity": "{{ .entity.identifier }}"
+        }
+      }
+    }
+  }
+}

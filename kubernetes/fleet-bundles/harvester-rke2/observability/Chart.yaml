@@ -1,0 +1,6 @@
+apiVersion: v2
+name: harvester-rke2-observability
+description: Fleet-managed observability applications for Harvester RKE2 clusters.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

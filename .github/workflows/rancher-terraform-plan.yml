@@ -1,0 +1,134 @@
+name: Rancher Terraform Plan
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - "terraform/rancher/environments/lab/**"
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: rancher-lab-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_KEY }}
+  TF_VAR_rancher_api_url: ${{ secrets.RANCHER_API_URL }}
+  TF_VAR_rancher_insecure: ${{ vars.RANCHER_INSECURE || secrets.RANCHER_INSECURE || 'false' }}
+  RANCHER_TOKEN_KEY: ${{ secrets.RANCHER_TOKEN_KEY }}
+  RANCHER_KUBECONFIG_B64: ${{ secrets.RANCHER_KUBECONFIG_B64 }}
+  RANCHER_KUBE_CONTEXT: ${{ vars.RANCHER_KUBE_CONTEXT || secrets.RANCHER_KUBE_CONTEXT }}
+
+jobs:
+  terraform-plan:
+    name: Terraform plan
+    runs-on: self-hosted
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    defaults:
+      run:
+        working-directory: terraform/rancher/environments/lab
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Terraform credentials
+        shell: bash
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ]; then
+            echo "TF_STATE_ACCESS_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "TF_STATE_SECRET_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$TF_VAR_rancher_api_url" ]; then
+            echo "RANCHER_API_URL secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$RANCHER_TOKEN_KEY" ]; then
+            echo "RANCHER_TOKEN_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$RANCHER_KUBECONFIG_B64" ]; then
+            echo "RANCHER_KUBECONFIG_B64 secret is required" >&2
+            exit 1
+          fi
+
+          kubeconfig_dir="$RUNNER_TEMP/rancher-kubeconfig"
+          mkdir -p "$kubeconfig_dir"
+          printf '%s' "$RANCHER_KUBECONFIG_B64" | base64 -d > "$kubeconfig_dir/config"
+          chmod 600 "$kubeconfig_dir/config"
+
+          echo "TF_VAR_kubeconfig_path=$kubeconfig_dir/config" >> "$GITHUB_ENV"
+          echo "TF_VAR_rancher_token_key=$RANCHER_TOKEN_KEY" >> "$GITHUB_ENV"
+          if [ -n "$RANCHER_KUBE_CONTEXT" ]; then
+            echo "TF_VAR_kube_context=$RANCHER_KUBE_CONTEXT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Terraform init
+        run: terraform init -input=false
+
+      - name: Terraform format check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Render text plan
+        run: terraform show -no-color tfplan > tfplan.txt
+
+      - name: Add plan to workflow summary
+        shell: bash
+        run: |
+          {
+            echo "### Rancher lab Terraform plan"
+            echo
+            echo "Artifact: \`rancher-lab-tfplan-${{ github.event.pull_request.head.sha }}\`"
+            echo
+            echo "\`\`\`text"
+            sed -n '1,300p' tfplan.txt
+            line_count="$(wc -l < tfplan.txt)"
+            if [ "$line_count" -gt 300 ]; then
+              echo
+              echo "... plan truncated in summary; download tfplan.txt for the full output ..."
+            fi
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload binary plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rancher-lab-tfplan-${{ github.event.pull_request.head.sha }}
+          path: terraform/rancher/environments/lab/tfplan
+          if-no-files-found: error
+          retention-days: 5
+
+      - name: Upload text plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rancher-lab-tfplan-text-${{ github.event.pull_request.head.sha }}
+          path: terraform/rancher/environments/lab/tfplan.txt
+          if-no-files-found: error
+          retention-days: 5

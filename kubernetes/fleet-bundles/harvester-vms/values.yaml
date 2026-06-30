@@ -1,0 +1,76 @@
+defaults:
+  namespace: default
+  runStrategy: RerunOnFailure
+  machineType: q35
+  terminationGracePeriodSeconds: 0
+  cpu:
+    cores: 2
+    sockets: 1
+    threads: 1
+  memory: 3996Mi
+  requestMemory: 4Gi
+  storage:
+    accessModes:
+      - ReadWriteMany
+    rootStorageClassName: longhorn
+    volumeMode: Block
+  network:
+    attachmentName: default
+    type: pod
+
+vms:
+  - name: example-vm-cloudinit
+    enabled: true
+    type: cloudInit
+    rootDisk:
+      size: 20Gi
+      imageId: default/image-example
+      imageName: ubuntu-24-04
+    network:
+      attachmentName: main
+      type: multus
+      networkName: default/main
+    cloudInit:
+      secretName: example-vm-cloudinit
+      userData: |
+        #cloud-config
+        hostname: example-vm-cloudinit
+        manage_etc_hosts: true
+        disable_root: true
+        ssh_pwauth: false
+        users:
+          - default
+          - name: platform
+            groups:
+              - adm
+              - sudo
+            sudo: ALL=(ALL) NOPASSWD:ALL
+            shell: /bin/bash
+            lock_passwd: true
+            ssh_authorized_keys:
+              - "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY user@example.com"
+        package_update: true
+        packages:
+          - qemu-guest-agent
+        bootcmd:
+          - [mkdir, -p, /etc/systemd/resolved.conf.d]
+        write_files:
+          - path: /etc/systemd/resolved.conf.d/dns.conf
+            permissions: "0644"
+            content: |
+              [Resolve]
+              DNS=192.0.2.53
+              Domains=~.
+              FallbackDNS=
+        runcmd:
+          - [systemctl, daemon-reload]
+          - [systemctl, restart, systemd-resolved]
+          - [systemctl, enable, --now, qemu-guest-agent]
+      networkData: |
+        network:
+          version: 2
+          ethernets:
+            enp1s0:
+              dhcp4: true
+              dhcp6: false
+              dhcp-identifier: mac

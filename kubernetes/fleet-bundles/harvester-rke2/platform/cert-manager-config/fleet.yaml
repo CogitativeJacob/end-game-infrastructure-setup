@@ -1,0 +1,22 @@
+defaultNamespace: cert-manager
+name: harvester-rke2-cert-manager-config
+labels:
+  platform.example.com/component: cert-manager-config
+helm:
+  releaseName: cert-manager-config
+  values:
+    clusterIssuer:
+      name: '${ get .ClusterAnnotations "platform.example.com/cluster-issuer" }'
+      email: '${ get .ClusterAnnotations "platform.example.com/cert-email" }'
+dependsOn:
+  - selector:
+      matchLabels:
+        platform.example.com/component: cert-manager
+    acceptedStates:
+      - Ready
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

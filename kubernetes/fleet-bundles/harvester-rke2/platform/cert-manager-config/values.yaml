@@ -1,0 +1,12 @@
+clusterIssuer:
+  name: vault-acme
+  email: platform@example.com
+  vault:
+    server: https://vault.example.com:8200/v1/pki/sign/example-dot-com
+    path: pki/sign/example-dot-com
+    caBundle: UkVQTEFDRV9XSVRIX1ZBVUxUX0NBX0JVTkRMRQ==
+    auth:
+      mountPath: /v1/auth/kubernetes
+      role: cert-manager
+      serviceAccountRef:
+        name: cert-manager

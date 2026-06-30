@@ -1,0 +1,99 @@
+{
+  "identifier": "create_argo_application",
+  "title": "Create Argo Application",
+  "description": "Create an Argo CD Application under the selected cluster app path.",
+  "trigger": {
+    "type": "self-service",
+    "operation": "CREATE",
+    "userInputs": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "Application name"
+        },
+        "cluster": {
+          "type": "string",
+          "title": "Cluster name"
+        },
+        "chart": {
+          "type": "string",
+          "title": "Helm chart"
+        },
+        "repo_url": {
+          "type": "string",
+          "title": "Helm repository URL"
+        },
+        "target_revision": {
+          "type": "string",
+          "title": "Target revision",
+          "default": "main"
+        },
+        "namespace": {
+          "type": "string",
+          "title": "Namespace"
+        },
+        "project": {
+          "type": "string",
+          "title": "Argo CD project",
+          "default": "default"
+        },
+        "ingress_domain": {
+          "type": "string",
+          "title": "Ingress domain override",
+          "default": ""
+        },
+        "ingress_class": {
+          "type": "string",
+          "title": "Ingress class",
+          "default": "nginx"
+        },
+        "cluster_issuer": {
+          "type": "string",
+          "title": "ClusterIssuer",
+          "default": "vault-acme"
+        },
+        "storage_class": {
+          "type": "string",
+          "title": "StorageClass",
+          "default": "longhorn"
+        },
+        "destination_server": {
+          "type": "string",
+          "title": "Destination server",
+          "default": "https://kubernetes.default.svc"
+        },
+        "values": {
+          "type": "string",
+          "title": "Additional Helm values",
+          "default": ""
+        }
+      },
+      "required": [
+        "name",
+        "cluster",
+        "chart",
+        "repo_url",
+        "target_revision",
+        "namespace",
+        "project"
+      ]
+    }
+  },
+  "invocationMethod": {
+    "type": "INTEGRATION_ACTION",
+    "integrationActionType": "dispatch_workflow",
+    "integrationActionExecutionProperties": {
+      "org": "example",
+      "repo": "end-game-infrastructure-setup",
+      "workflow": "create-argo-application.yml",
+      "reportWorkflowStatus": true,
+      "workflowInputs": {
+        "{{ spreadValue() }}": "{{ .inputs }}",
+        "port_context": {
+          "runId": "{{ .run.id }}",
+          "blueprint": "{{ .action.blueprint }}"
+        }
+      }
+    }
+  }
+}

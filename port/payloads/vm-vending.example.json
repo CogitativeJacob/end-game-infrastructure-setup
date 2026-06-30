@@ -1,0 +1,15 @@
+{
+  "name": "example-vm",
+  "namespace": "default",
+  "cpu_cores": "2",
+  "memory": "3996Mi",
+  "request_memory": "4Gi",
+  "root_disk_size": "20Gi",
+  "harvester_image_id": "default/image-example",
+  "harvester_image_name": "ubuntu-24-04",
+  "network_attachment_name": "main",
+  "network_type": "multus",
+  "network_name": "default/main",
+  "dns_server": "192.0.2.53",
+  "ssh_authorized_key": "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY user@example.com"
+}

@@ -1,0 +1,14 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+backend.tf
+*.auto.tfvars
+*.kubeconfig
+*.pem
+*.key
+*.crt
+secrets.yaml
+*.dec
+__pycache__/
+*.pyc

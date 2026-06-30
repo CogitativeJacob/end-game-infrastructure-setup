@@ -1,0 +1,46 @@
+enabled: true
+namespace: "fleet-default"
+environment: "lab"
+base_domain: "example.com"
+apps_path: "kubernetes/helm/example-rke2-apps"
+apps:
+  repo_url: "https://github.com/example/end-game-infrastructure-setup.git"
+  target_revision: "main"
+cert_manager:
+  email: "platform@example.com"
+metallb:
+  addresses:
+    - "192.0.2.200-192.0.2.210"
+observability:
+  enabled: true
+  storage_class: "longhorn"
+  object_storage:
+    endpoint: "http://198.51.100.60:9000"
+    region: "us-east-1"
+    insecure: true
+harvester:
+  vm_namespace: "default"
+  image_name: "default/ubuntu-24-04-rke2"
+  network_name: "default/main"
+  cloud_credential_secret_name: "cattle-global-data:cc-example"
+  ssh_user: "ubuntu"
+rke2:
+  version: "v1.34.6+rke2r3"
+  cni: "canal"
+  etcd_expose_metrics: true
+  resolv_conf: "/run/systemd/resolve/resolv.conf"
+  coredns:
+    local_zone: "example.com"
+    local_dns_server: "192.0.2.53"
+    cluster_domain: "cluster.local"
+    upstream_resolver: "/etc/resolv.conf"
+  machine_pools:
+    - name: "all-roles"
+      quantity: 3
+      cpu: 4
+      memory_gi: 8
+      disk_gi: 60
+      roles:
+        etcd: true
+        control_plane: true
+        worker: true

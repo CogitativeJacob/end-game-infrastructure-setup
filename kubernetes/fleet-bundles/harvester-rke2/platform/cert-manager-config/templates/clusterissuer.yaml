@@ -1,0 +1,16 @@
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ required "clusterIssuer.name is required" .Values.clusterIssuer.name }}
+spec:
+  vault:
+    server: {{ .Values.clusterIssuer.vault.server }}
+    path: {{ .Values.clusterIssuer.vault.path }}
+    caBundle: {{ required "clusterIssuer.vault.caBundle is required so TLS fails early instead of during issuance" .Values.clusterIssuer.vault.caBundle }}
+    auth:
+      kubernetes:
+        mountPath: {{ .Values.clusterIssuer.vault.auth.mountPath }}
+        role: {{ .Values.clusterIssuer.vault.auth.role }}
+        secretRef:
+          name: {{ .Values.clusterIssuer.vault.auth.serviceAccountRef.name }}-token
+          key: token

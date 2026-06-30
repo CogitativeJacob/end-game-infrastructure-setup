@@ -1,0 +1,4 @@
+defaultNamespace: default
+name: harvester-vms
+helm:
+  releaseName: harvester-vms

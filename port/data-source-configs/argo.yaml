@@ -1,0 +1,32 @@
+resources:
+  - kind: argoproj.io/v1alpha1/applications
+    selector:
+      query: 'true'
+    port:
+      entity:
+        mappings:
+          - identifier: .metadata.namespace + "-" + .metadata.name + "-" + env.CLUSTER_NAME
+            title: .metadata.name
+            blueprint: '"argocd_application"'
+            properties:
+              namespace: .metadata.namespace
+              project: .spec.project
+              syncStatus: .status.sync.status
+              healthStatus: .status.health.status
+              repoURL: .spec.source.repoURL
+              path: .spec.source.path
+              targetRevision: .spec.source.targetRevision
+            relations:
+              Cluster: env.CLUSTER_NAME
+
+  - kind: argoproj.io/v1alpha1/appprojects
+    selector:
+      query: 'true'
+    port:
+      entity:
+        mappings:
+          - identifier: .metadata.name + "-" + env.CLUSTER_NAME
+            title: .metadata.name
+            blueprint: '"argocd_project"'
+            relations:
+              Cluster: env.CLUSTER_NAME

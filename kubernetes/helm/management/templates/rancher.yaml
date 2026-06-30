@@ -1,0 +1,48 @@
+{{- if .Values.rancher.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rancher
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: management-plane
+spec:
+  project: default
+  destination:
+    namespace: cattle-system
+    server: {{ .Values.spec.destination.server }}
+  source:
+    repoURL: https://releases.rancher.com/server-charts/stable
+    chart: rancher
+    targetRevision: {{ .Values.rancher.chartVersion | quote }}
+    helm:
+      values: |
+        hostname: {{ .Values.rancher.hostname }}
+        replicas: {{ .Values.rancher.replicas }}
+        antiAffinity: {{ .Values.rancher.antiAffinity }}
+        privateCA: {{ .Values.rancher.privateCA }}
+        additionalTrustedCAs: {{ .Values.rancher.additionalTrustedCAs }}
+        agentTLSMode: {{ .Values.rancher.agentTLSMode }}
+        ingress:
+          ingressClassName: {{ .Values.rancher.ingress.className }}
+          tls:
+            source: secret
+            secretName: {{ .Values.rancher.ingress.tlsSecretName }}
+          extraAnnotations:
+            cert-manager.io/cluster-issuer: {{ .Values.rancher.ingress.clusterIssuer }}
+        auditLog:
+          enabled: {{ .Values.rancher.auditLog.enabled }}
+          destination: {{ .Values.rancher.auditLog.destination }}
+          level: {{ .Values.rancher.auditLog.level }}
+        resources:
+{{ toYaml .Values.rancher.resources | indent 10 }}
+{{- if .Values.rancher.bootstrapPassword }}
+        bootstrapPassword: {{ .Values.rancher.bootstrapPassword | quote }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+{{- end }}

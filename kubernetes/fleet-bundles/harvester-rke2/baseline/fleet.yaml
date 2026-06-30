@@ -1,0 +1,12 @@
+defaultNamespace: argocd
+name: harvester-rke2-baseline
+labels:
+  platform.example.com/component: baseline
+helm:
+  releaseName: harvester-rke2-baseline
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

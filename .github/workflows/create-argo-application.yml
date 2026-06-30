@@ -1,0 +1,122 @@
+name: Create Argo Application
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: DNS-safe Argo CD Application and Helm release name
+        required: true
+        type: string
+      cluster:
+        description: Existing Terraform-defined cluster that should own this app chart
+        required: true
+        type: string
+      chart:
+        description: Helm chart name
+        required: true
+        type: string
+      repo_url:
+        description: Helm repository URL
+        required: true
+        type: string
+      target_revision:
+        description: Chart version or Git revision
+        required: true
+        type: string
+      namespace:
+        description: Destination namespace in the target cluster
+        required: true
+        type: string
+      project:
+        description: Argo CD project
+        required: true
+        default: default
+        type: string
+      ingress_domain:
+        description: Optional hostname suffix override; defaults to the selected cluster domain
+        required: false
+        default: ""
+        type: string
+      ingress_class:
+        description: Ingress class name written into the generated Helm values
+        required: true
+        default: nginx
+        type: string
+      cluster_issuer:
+        description: cert-manager ClusterIssuer used for the generated ingress annotations
+        required: true
+        default: vault-acme
+        type: string
+      storage_class:
+        description: Default persistence storageClass written into the generated Helm values
+        required: true
+        default: longhorn
+        type: string
+      destination_server:
+        description: Argo destination server URL for the target cluster
+        required: true
+        default: https://kubernetes.default.svc
+        type: string
+      values:
+        description: Additional Helm values YAML
+        required: false
+        default: ""
+        type: string
+      port_context:
+        description: Port run context
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  create-argo-application:
+    name: Render and open PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Render Argo CD Application
+        id: render
+        env:
+          APP_NAME: ${{ inputs.name }}
+          CLUSTER_NAME: ${{ inputs.cluster }}
+          CHART: ${{ inputs.chart }}
+          REPO_URL: ${{ inputs.repo_url }}
+          TARGET_REVISION: ${{ inputs.target_revision }}
+          DESTINATION_NAMESPACE: ${{ inputs.namespace }}
+          ARGOCD_PROJECT: ${{ inputs.project }}
+          INGRESS_DOMAIN: ${{ inputs.ingress_domain }}
+          INGRESS_CLASS: ${{ inputs.ingress_class }}
+          CLUSTER_ISSUER: ${{ inputs.cluster_issuer }}
+          STORAGE_CLASS: ${{ inputs.storage_class }}
+          DESTINATION_SERVER: ${{ inputs.destination_server }}
+          VALUES_BLOCK: ${{ inputs.values }}
+        run: python3 .github/scripts/render_argo_application.py
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: Add Argo Application for ${{ inputs.name }}
+          branch: port/create-argo-application-${{ inputs.name }}-${{ github.run_id }}
+          delete-branch: true
+          title: Add Argo Application for ${{ inputs.name }}
+          body: |
+            Port self-service request generated an Argo CD Application manifest.
+
+            Application: `${{ inputs.name }}`
+            Cluster: `${{ steps.render.outputs.cluster_name }}`
+            Namespace: `${{ inputs.namespace }}`
+            Chart: `${{ inputs.chart }}`
+            Repository: `${{ inputs.repo_url }}`
+            Target revision: `${{ inputs.target_revision }}`
+            Apps path: `${{ steps.render.outputs.apps_path }}`
+            Ingress domain: `${{ steps.render.outputs.ingress_domain }}`
+            Port context: `${{ inputs.port_context }}`
+          add-paths: |
+            ${{ steps.render.outputs.output_path }}

@@ -1,0 +1,113 @@
+spec:
+  destination:
+    server: https://kubernetes.default.svc
+
+git:
+  repoURL: https://github.com/example/end-game-infrastructure-setup.git
+  targetRevision: main
+  branch: main
+  clientSecretName: fleet-git-basic
+
+rancher:
+  enabled: true
+  chartVersion: 2.13.1
+  hostname: rancher.management.k8s.example.com
+  replicas: 3
+  antiAffinity: preferred
+  privateCA: true
+  additionalTrustedCAs: false
+  agentTLSMode: strict
+  bootstrapPassword: ""
+  caSecretName: tls-ca
+  caCertificate: ""
+  ingress:
+    className: nginx
+    clusterIssuer: vault-acme
+    tlsSecretName: tls-rancher-ingress
+  auditLog:
+    enabled: true
+    destination: sidecar
+    level: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+vaultSecretsOperator:
+  enabled: true
+  chartVersion: 1.3.0
+  namespace: vault-secrets-operator
+  releaseName: vault-secrets-operator
+  vault:
+    address: https://vault.example.com:8200
+    tlsServerName: vault.example.com
+    caSecretName: vault-ca
+    caCertificate: ""
+    skipTLSVerify: false
+  defaultAuthMethod:
+    enabled: true
+    allowedNamespaces:
+      - argocd
+      - cattle-system
+      - fleet-default
+      - fleet-local
+      - vault-secrets-operator
+    mount: kubernetes
+    role: management-vso
+    serviceAccount: default
+    tokenAudiences:
+      - vault
+    namespace: vault-secrets-operator
+  tokenReviewer:
+    enabled: true
+    serviceAccountName: vault-token-reviewer
+    secretName: vault-token-reviewer-token
+    clusterRoleBindingName: vault-token-reviewer
+
+fleetGitCredentials:
+  enabled: true
+  namespace: fleet-local
+  secretName: fleet-git-basic
+  vault:
+    mount: kv
+    path: management/fleet-git-basic
+    refreshAfter: 1h
+
+fleetGitRepos:
+  harvesterRke2Platform:
+    enabled: true
+    name: harvester-rke2-platform
+    namespace: fleet-local
+    paths:
+      - kubernetes/fleet-bundles/harvester-rke2/baseline
+      - kubernetes/fleet-bundles/harvester-rke2/platform/cert-manager
+      - kubernetes/fleet-bundles/harvester-rke2/platform/cert-manager-config
+      - kubernetes/fleet-bundles/harvester-rke2/platform/metallb
+      - kubernetes/fleet-bundles/harvester-rke2/platform/metallb-config
+      - kubernetes/fleet-bundles/harvester-rke2/platform/coredns-config
+      - kubernetes/fleet-bundles/harvester-rke2/argocd-apps
+      - kubernetes/fleet-bundles/harvester-rke2/platform/port-k8s-exporter
+    selector:
+      platform.example.com/family: rke2
+      platform: harvester
+  harvesterRke2Observability:
+    enabled: true
+    name: harvester-rke2-observability
+    namespace: fleet-local
+    paths:
+      - kubernetes/fleet-bundles/harvester-rke2/observability
+    selector:
+      platform.example.com/family: rke2
+      platform: harvester
+      platform.example.com/observability: enabled
+  harvesterVMs:
+    enabled: true
+    name: harvester-vms
+    namespace: fleet-local
+    paths:
+      - kubernetes/fleet-bundles/harvester-vms
+    selector:
+      management.cattle.io/cluster-display-name: local

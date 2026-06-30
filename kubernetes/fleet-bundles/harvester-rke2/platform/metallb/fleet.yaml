@@ -1,0 +1,15 @@
+defaultNamespace: metallb-system
+name: harvester-rke2-metallb
+labels:
+  platform.example.com/component: metallb
+helm:
+  repo: https://metallb.github.io/metallb
+  chart: metallb
+  version: 0.14.9
+  releaseName: metallb
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

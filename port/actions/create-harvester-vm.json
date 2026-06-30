@@ -1,0 +1,106 @@
+{
+  "identifier": "create_harvester_vm",
+  "title": "Create Harvester VM",
+  "description": "Create a Harvester VM by opening a Fleet values PR.",
+  "trigger": {
+    "type": "self-service",
+    "operation": "CREATE",
+    "userInputs": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "VM name"
+        },
+        "namespace": {
+          "type": "string",
+          "title": "Namespace",
+          "default": "default"
+        },
+        "cpu_cores": {
+          "type": "string",
+          "title": "CPU cores",
+          "default": "2"
+        },
+        "memory": {
+          "type": "string",
+          "title": "Guest memory",
+          "default": "3996Mi"
+        },
+        "request_memory": {
+          "type": "string",
+          "title": "Requested memory",
+          "default": "4Gi"
+        },
+        "root_disk_size": {
+          "type": "string",
+          "title": "Root disk size",
+          "default": "20Gi"
+        },
+        "harvester_image_id": {
+          "type": "string",
+          "title": "Harvester image ID",
+          "default": "default/image-example"
+        },
+        "harvester_image_name": {
+          "type": "string",
+          "title": "Harvester image name",
+          "default": "ubuntu-24-04"
+        },
+        "network_attachment_name": {
+          "type": "string",
+          "title": "VM interface name",
+          "default": "main"
+        },
+        "network_type": {
+          "type": "string",
+          "title": "Network type",
+          "default": "multus",
+          "enum": [
+            "multus",
+            "pod"
+          ]
+        },
+        "network_name": {
+          "type": "string",
+          "title": "Harvester network",
+          "default": "default/main"
+        },
+        "dns_server": {
+          "type": "string",
+          "title": "DNS server",
+          "default": "192.0.2.53"
+        },
+        "ssh_authorized_key": {
+          "type": "string",
+          "title": "SSH public key",
+          "default": "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY user@example.com"
+        }
+      },
+      "required": [
+        "name",
+        "namespace",
+        "harvester_image_id",
+        "harvester_image_name",
+        "network_name",
+        "ssh_authorized_key"
+      ]
+    }
+  },
+  "invocationMethod": {
+    "type": "INTEGRATION_ACTION",
+    "integrationActionType": "dispatch_workflow",
+    "integrationActionExecutionProperties": {
+      "org": "example",
+      "repo": "end-game-infrastructure-setup",
+      "workflow": "create-harvester-vm.yml",
+      "reportWorkflowStatus": true,
+      "workflowInputs": {
+        "{{ spreadValue() }}": "{{ .inputs }}",
+        "port_context": {
+          "runId": "{{ .run.id }}",
+          "blueprint": "{{ .action.blueprint }}"
+        }
+      }
+    }
+  }
+}

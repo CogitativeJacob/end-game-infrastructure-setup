@@ -1,0 +1,25 @@
+vm:
+  name: example-disabled-vm
+  enabled: false
+  type: cloudInit
+  rootDisk:
+    size: 20Gi
+    imageId: default/image-example
+    imageName: ubuntu-24-04
+  network:
+    attachmentName: main
+    type: multus
+    networkName: default/main
+  cloudInit:
+    secretName: example-disabled-vm-cloudinit
+    userData: |
+      #cloud-config
+      hostname: example-disabled-vm
+    networkData: |
+      network:
+        version: 2
+        ethernets:
+          enp1s0:
+            dhcp4: true
+            dhcp6: false
+            dhcp-identifier: mac

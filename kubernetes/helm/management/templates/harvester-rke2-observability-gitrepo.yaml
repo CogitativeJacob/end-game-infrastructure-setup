@@ -1,0 +1,20 @@
+{{- with .Values.fleetGitRepos.harvesterRke2Observability }}
+{{- if .enabled }}
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: {{ .name }}
+  namespace: {{ .namespace }}
+spec:
+  repo: {{ $.Values.git.repoURL }}
+  branch: {{ $.Values.git.branch }}
+  clientSecretName: {{ $.Values.git.clientSecretName }}
+  paths:
+{{ toYaml .paths | indent 4 }}
+  targets:
+    - name: observable-harvester-rke2-clusters
+      clusterSelector:
+        matchLabels:
+{{ toYaml .selector | indent 10 }}
+{{- end }}
+{{- end }}

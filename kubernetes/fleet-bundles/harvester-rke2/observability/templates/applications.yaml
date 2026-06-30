@@ -1,0 +1,531 @@
+{{- $destinationServer := .Values.destination.server | default "https://kubernetes.default.svc" -}}
+{{- $k8sDomain := required "cluster.k8sDomain is required" .Values.cluster.k8sDomain -}}
+{{- $storageClass := required "observability.storageClass is required" .Values.observability.storageClass -}}
+{{- $objectStorage := .Values.observability.objectStorage -}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    namespace: longhorn
+    server: {{ $destinationServer | quote }}
+  source:
+    repoURL: {{ .Values.repositories.longhorn.url | quote }}
+    chart: longhorn
+    targetRevision: {{ .Values.chartVersions.longhorn | quote }}
+    helm:
+      releaseName: longhorn
+      valuesObject:
+        preUpgradeChecker:
+          jobEnabled: false
+        persistence:
+          reclaimPolicy: Retain
+          migratable: true
+          defaultClassReplicaCount: 1
+        ingress:
+          enabled: true
+          ingressClassName: {{ .Values.ingress.className | quote }}
+          annotations:
+            cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+            nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+            nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+          host: {{ printf "longhorn.%s" $k8sDomain | quote }}
+          tls: true
+          tlsSecret: longhorn-tls
+        metrics:
+          serviceMonitor:
+            enabled: false
+            labels:
+              app: longhorn
+              release: kube-prometheus-stack
+        defaultBackupStore:
+          backupTarget: {{ printf "s3://%s@%s/" $objectStorage.longhorn.backupBucket $objectStorage.region | quote }}
+          backupTargetCredentialSecret: {{ $objectStorage.longhorn.credentialSecretName | quote }}
+        extraObjects:
+          - apiVersion: v1
+            kind: Secret
+            metadata:
+              name: {{ $objectStorage.longhorn.credentialSecretName | quote }}
+            stringData:
+              AWS_ACCESS_KEY_ID: {{ $objectStorage.accessKeyId | quote }}
+              AWS_SECRET_ACCESS_KEY: {{ $objectStorage.secretAccessKey | quote }}
+              AWS_ENDPOINTS: {{ $objectStorage.endpoint | quote }}
+              VIRTUAL_HOSTED_STYLE: "false"
+{{- with .Values.extraValues.longhorn }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    namespace: monitoring
+    server: {{ $destinationServer | quote }}
+  source:
+    repoURL: {{ .Values.repositories.prometheusCommunity.url | quote }}
+    chart: kube-prometheus-stack
+    targetRevision: {{ .Values.chartVersions.kubePrometheusStack | quote }}
+    helm:
+      releaseName: kube-prometheus-stack
+      valuesObject:
+        grafana:
+          adminUser: {{ .Values.observability.grafana.adminUser | quote }}
+          adminPassword: {{ .Values.observability.grafana.adminPassword | quote }}
+          sidecar:
+            datasources:
+              exemplarTraceIdDestinations:
+                datasourceUid: tempo-ds-uid
+                traceIdLabelName: trace_id
+                urlDisplayLabel: View traces
+          ingress:
+            enabled: true
+            ingressClassName: {{ .Values.ingress.className | quote }}
+            annotations:
+              cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+              nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+              nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+            hosts:
+              - {{ printf "grafana.%s" $k8sDomain | quote }}
+            tls:
+              - hosts:
+                  - {{ printf "grafana.%s" $k8sDomain | quote }}
+                secretName: grafana-tls
+          persistence:
+            enabled: true
+            type: sts
+            storageClassName: {{ $storageClass | quote }}
+            accessModes:
+              - ReadWriteOnce
+            size: {{ .Values.observability.grafana.storageSize | quote }}
+            finalizers:
+              - kubernetes.io/pvc-protection
+        prometheus:
+          prometheusSpec:
+            enableFeatures:
+              - exemplar-storage
+            exemplars:
+              maxSize: 100000
+            retentionSize: {{ .Values.observability.prometheus.retentionSize | quote }}
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: {{ $storageClass | quote }}
+                  accessModes:
+                    - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: {{ .Values.observability.prometheus.storageSize | quote }}
+          ingress:
+            enabled: true
+            ingressClassName: {{ .Values.ingress.className | quote }}
+            annotations:
+              cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+              nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+              nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+            hosts:
+              - {{ printf "prometheus.%s" $k8sDomain | quote }}
+            tls:
+              - hosts:
+                  - {{ printf "prometheus.%s" $k8sDomain | quote }}
+                secretName: prometheus-tls
+        alertmanager:
+          alertmanagerSpec:
+            alertmanagerConfigSelector:
+              matchLabels:
+                resource: prometheus
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: {{ $storageClass | quote }}
+                  accessModes:
+                    - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: {{ .Values.observability.prometheus.alertmanagerStorageSize | quote }}
+          ingress:
+            enabled: true
+            ingressClassName: {{ .Values.ingress.className | quote }}
+            annotations:
+              cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+              nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+              nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+            hosts:
+              - {{ printf "alertmanager.%s" $k8sDomain | quote }}
+            tls:
+              - hosts:
+                  - {{ printf "alertmanager.%s" $k8sDomain | quote }}
+                secretName: alertmanager-tls
+        kubeProxy:
+          service:
+            selector:
+              component: kube-proxy
+{{- with .Values.extraValues.kubePrometheusStack }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    namespace: loki
+    server: {{ $destinationServer | quote }}
+  source:
+    repoURL: {{ .Values.repositories.grafana.url | quote }}
+    chart: loki
+    targetRevision: {{ .Values.chartVersions.loki | quote }}
+    helm:
+      releaseName: loki
+      valuesObject:
+        global:
+          dnsService: {{ .Values.observability.dnsService | quote }}
+          clusterDomain: {{ .Values.observability.clusterDomain | quote }}
+        loki:
+          auth_enabled: false
+          storage:
+            s3:
+              endpoint: {{ $objectStorage.endpoint | quote }}
+              region: {{ $objectStorage.region | quote }}
+              accessKeyId: {{ $objectStorage.accessKeyId | quote }}
+              secretAccessKey: {{ $objectStorage.secretAccessKey | quote }}
+              s3ForcePathStyle: true
+              insecure: {{ $objectStorage.insecure }}
+            bucketNames:
+              chunks: {{ $objectStorage.loki.chunksBucket | quote }}
+              ruler: {{ $objectStorage.loki.rulerBucket | quote }}
+              admin: {{ $objectStorage.loki.adminBucket | quote }}
+          schemaConfig:
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: s3
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+          ingester:
+            chunk_encoding: snappy
+          querier:
+            max_concurrent: 4
+          pattern_ingester:
+            enabled: true
+          limits_config:
+            allow_structured_metadata: true
+            volume_enabled: true
+        deploymentMode: Distributed
+        ingester:
+          replicas: 3
+          zoneAwareReplication:
+            enabled: false
+        querier:
+          replicas: 3
+          maxUnavailable: 2
+        queryFrontend:
+          replicas: 2
+          maxUnavailable: 1
+        queryScheduler:
+          replicas: 2
+        distributor:
+          replicas: 3
+          maxUnavailable: 2
+        compactor:
+          replicas: 1
+        indexGateway:
+          replicas: 2
+          maxUnavailable: 1
+        bloomPlanner:
+          replicas: 0
+        bloomBuilder:
+          replicas: 0
+        bloomGateway:
+          replicas: 0
+        backend:
+          replicas: 0
+        read:
+          replicas: 0
+        write:
+          replicas: 0
+        singleBinary:
+          replicas: 0
+        gateway:
+          service:
+            type: LoadBalancer
+{{- with .Values.extraValues.loki }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    namespace: tempo
+    server: {{ $destinationServer | quote }}
+  source:
+    repoURL: {{ .Values.repositories.grafana.url | quote }}
+    chart: tempo-distributed
+    targetRevision: {{ .Values.chartVersions.tempoDistributed | quote }}
+    helm:
+      releaseName: tempo
+      valuesObject:
+        global:
+          clusterDomain: {{ .Values.observability.clusterDomain | quote }}
+          dnsService: {{ .Values.observability.dnsService | quote }}
+        gateway:
+          enabled: true
+        metricsGenerator:
+          enabled: true
+          config:
+            storage:
+              remote_write:
+                - url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+        storage:
+          trace:
+            backend: s3
+            s3:
+              access_key: {{ $objectStorage.accessKeyId | quote }}
+              secret_key: {{ $objectStorage.secretAccessKey | quote }}
+              bucket: {{ $objectStorage.tempo.bucket | quote }}
+              endpoint: {{ $objectStorage.endpoint | quote }}
+              insecure: {{ $objectStorage.insecure }}
+        traces:
+          otlp:
+            http:
+              enabled: true
+            grpc:
+              enabled: true
+        distributor:
+          config:
+            log_received_spans:
+              enabled: true
+            log_discarded_spans:
+              enabled: true
+{{- with .Values.extraValues.tempoDistributed }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana-alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    namespace: grafana-alloy
+    server: {{ $destinationServer | quote }}
+  source:
+    repoURL: {{ .Values.repositories.grafana.url | quote }}
+    chart: alloy
+    targetRevision: {{ .Values.chartVersions.alloy | quote }}
+    helm:
+      releaseName: grafana-alloy
+      valuesObject:
+        ingress:
+          enabled: true
+          ingressClassName: {{ .Values.ingress.className | quote }}
+          annotations:
+            cert-manager.io/cluster-issuer: {{ .Values.ingress.clusterIssuer | quote }}
+            nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+          hosts:
+            - {{ printf "alloy.%s" $k8sDomain | quote }}
+          tls:
+            - hosts:
+                - {{ printf "alloy.%s" $k8sDomain | quote }}
+              secretName: alloy-tls
+          faroPort: 12345
+        alloy:
+          extraPorts:
+            - name: otlp-http
+              port: 4318
+              targetPort: 4318
+              protocol: TCP
+            - name: otlp-grpc
+              port: 4317
+              targetPort: 4317
+              protocol: TCP
+          mounts:
+            varlog: true
+          configMap:
+            content: |-
+              discovery.kubernetes "pod" {
+                role = "pod"
+                selectors {
+                  role = "pod"
+                  field = "spec.nodeName=" + coalesce(sys.env("HOSTNAME"), constants.hostname)
+                }
+              }
+
+              discovery.relabel "pod_logs" {
+                targets = discovery.kubernetes.pod.targets
+
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  action = "replace"
+                  target_label = "namespace"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  action = "replace"
+                  target_label = "pod"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  action = "replace"
+                  target_label = "container"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+                  action = "replace"
+                  target_label = "app"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
+                  action = "replace"
+                  target_label = "job"
+                  separator = "/"
+                  replacement = "$1"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+                  action = "replace"
+                  target_label = "__path__"
+                  separator = "/"
+                  replacement = "/var/log/pods/*$1/*.log"
+                }
+
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_id"]
+                  action = "replace"
+                  target_label = "container_runtime"
+                  regex = "^(\\S+):\\/\\/.+$"
+                  replacement = "$1"
+                }
+              }
+
+              loki.source.kubernetes "pod_logs" {
+                targets    = discovery.relabel.pod_logs.output
+                forward_to = [loki.process.pod_logs.receiver]
+              }
+
+              loki.process "pod_logs" {
+                stage.static_labels {
+                  values = {
+                    cluster = {{ .Values.cluster.name | quote }},
+                  }
+                }
+
+                forward_to = [loki.write.default.receiver]
+              }
+
+              loki.write "default" {
+                endpoint {
+                  url = "http://loki-gateway.loki.svc.cluster.local/loki/api/v1/push"
+                }
+              }
+
+              otelcol.receiver.otlp "otlp_receiver" {
+                grpc {
+                  endpoint = "0.0.0.0:4317"
+                }
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+
+                output {
+                  traces = [otelcol.processor.batch.default.input]
+                }
+              }
+
+              otelcol.processor.batch "default" {
+                output {
+                  traces = [otelcol.exporter.otlp.tempo.input]
+                }
+              }
+
+              otelcol.exporter.otlp "tempo" {
+                client {
+                  endpoint = "http://tempo-distributor.tempo.svc.cluster.local:4317"
+                  tls {
+                    insecure = true
+                    insecure_skip_verify = true
+                  }
+                }
+              }
+{{- with .Values.extraValues.alloy }}
+{{ toYaml . | nindent 8 }}
+{{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

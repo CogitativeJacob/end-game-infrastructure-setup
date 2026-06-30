@@ -1,0 +1,4 @@
+localZone: example.com
+localDnsServer: 192.0.2.53
+clusterDomain: cluster.local
+upstreamResolver: /etc/resolv.conf

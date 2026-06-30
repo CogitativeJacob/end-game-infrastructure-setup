@@ -1,0 +1,45 @@
+defaultNamespace: argocd
+name: harvester-rke2-observability
+labels:
+  platform.example.com/component: observability
+helm:
+  releaseName: observability-apps
+  values:
+    cluster:
+      name: '${ get .ClusterLabels "cluster" }'
+      baseDomain: '${ get .ClusterAnnotations "platform.example.com/base-domain" }'
+      k8sDomain: '${ get .ClusterAnnotations "platform.example.com/k8s-domain" }'
+    ingress:
+      className: '${ get .ClusterAnnotations "platform.example.com/ingress-class" }'
+      clusterIssuer: '${ get .ClusterAnnotations "platform.example.com/cluster-issuer" }'
+    repositories:
+      infrastructure:
+        url: '${ get .ClusterAnnotations "platform.example.com/apps-repo-url" }'
+        targetRevision: '${ get .ClusterAnnotations "platform.example.com/apps-target-revision" }'
+    observability:
+      storageClass: '${ get .ClusterAnnotations "platform.example.com/observability-storage-class" }'
+      objectStorage:
+        endpoint: '${ get .ClusterAnnotations "platform.example.com/observability-object-storage-endpoint" }'
+        region: '${ get .ClusterAnnotations "platform.example.com/observability-object-storage-region" }'
+        insecure: ${ get .ClusterAnnotations "platform.example.com/observability-object-storage-insecure" }
+        loki:
+          chunksBucket: '${ printf "%s-loki-chunks" (get .ClusterLabels "cluster") }'
+          rulerBucket: '${ printf "%s-loki-ruler" (get .ClusterLabels "cluster") }'
+          adminBucket: '${ printf "%s-loki-admin" (get .ClusterLabels "cluster") }'
+        tempo:
+          bucket: '${ printf "%s-tempo-traces" (get .ClusterLabels "cluster") }'
+        longhorn:
+          backupBucket: '${ printf "%s-longhorn-backups" (get .ClusterLabels "cluster") }'
+dependsOn:
+  - selector:
+      matchLabels:
+        platform.example.com/component: argocd-apps
+    acceptedStates:
+      - Ready
+targets:
+  - name: observable-harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester
+        platform.example.com/observability: enabled

@@ -1,0 +1,20 @@
+defaultNamespace: metallb-system
+name: harvester-rke2-metallb-config
+labels:
+  platform.example.com/component: metallb-config
+helm:
+  releaseName: metallb-config
+  values:
+    addresses: '${ get .ClusterAnnotations "platform.example.com/metallb-addresses" }'
+dependsOn:
+  - selector:
+      matchLabels:
+        platform.example.com/component: metallb
+    acceptedStates:
+      - Ready
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

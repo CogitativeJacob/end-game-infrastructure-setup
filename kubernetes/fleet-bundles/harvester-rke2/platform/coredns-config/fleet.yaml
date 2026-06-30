@@ -1,0 +1,18 @@
+defaultNamespace: kube-system
+name: harvester-rke2-coredns-config
+labels:
+  platform.example.com/component: coredns-config
+helm:
+  releaseName: coredns-config
+dependsOn:
+  - selector:
+      matchLabels:
+        platform.example.com/component: baseline
+    acceptedStates:
+      - Ready
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

@@ -1,0 +1,127 @@
+name: Create Harvester VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: DNS-safe VM name
+        required: true
+        type: string
+      namespace:
+        description: Harvester namespace
+        required: true
+        default: default
+        type: string
+      cpu_cores:
+        description: Number of CPU cores
+        required: true
+        default: "2"
+        type: string
+      memory:
+        description: Guest memory, for example 3996Mi or 4Gi
+        required: true
+        default: 3996Mi
+        type: string
+      request_memory:
+        description: Kubernetes memory request, for example 4Gi
+        required: true
+        default: 4Gi
+        type: string
+      root_disk_size:
+        description: Root disk size, for example 20Gi
+        required: true
+        default: 20Gi
+        type: string
+      harvester_image_id:
+        description: Harvester image ID, for example default/image-example
+        required: true
+        default: default/image-example
+        type: string
+      harvester_image_name:
+        description: Harvester image name used to derive the Longhorn image storage class
+        required: true
+        default: ubuntu-24-04
+        type: string
+      network_attachment_name:
+        description: VM interface name
+        required: true
+        default: main
+        type: string
+      network_type:
+        description: Network type, either pod or multus
+        required: true
+        default: multus
+        type: string
+      network_name:
+        description: Harvester network name when network_type is multus
+        required: true
+        default: default/main
+        type: string
+      dns_server:
+        description: DNS server written into cloud-init
+        required: true
+        default: 192.0.2.53
+        type: string
+      ssh_authorized_key:
+        description: SSH public key written into cloud-init
+        required: true
+        default: ssh-ed25519 REPLACE_WITH_PUBLIC_KEY user@example.com
+        type: string
+      port_context:
+        description: Port run context
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  create-harvester-vm:
+    name: Render and open PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Render Harvester VM
+        id: render
+        env:
+          VM_NAME: ${{ inputs.name }}
+          VM_NAMESPACE: ${{ inputs.namespace }}
+          CPU_CORES: ${{ inputs.cpu_cores }}
+          MEMORY: ${{ inputs.memory }}
+          REQUEST_MEMORY: ${{ inputs.request_memory }}
+          ROOT_DISK_SIZE: ${{ inputs.root_disk_size }}
+          HARVESTER_IMAGE_ID: ${{ inputs.harvester_image_id }}
+          HARVESTER_IMAGE_NAME: ${{ inputs.harvester_image_name }}
+          NETWORK_ATTACHMENT_NAME: ${{ inputs.network_attachment_name }}
+          NETWORK_TYPE: ${{ inputs.network_type }}
+          NETWORK_NAME: ${{ inputs.network_name }}
+          DNS_SERVER: ${{ inputs.dns_server }}
+          SSH_AUTHORIZED_KEY: ${{ inputs.ssh_authorized_key }}
+        run: python3 .github/scripts/render_harvester_vm.py
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: Add Harvester VM ${{ inputs.name }}
+          branch: port/create-harvester-vm-${{ inputs.name }}-${{ github.run_id }}
+          delete-branch: true
+          title: Add Harvester VM ${{ inputs.name }}
+          body: |
+            Port self-service request generated a Harvester VM definition.
+
+            VM: `${{ inputs.name }}`
+            Namespace: `${{ inputs.namespace }}`
+            CPU cores: `${{ inputs.cpu_cores }}`
+            Memory: `${{ inputs.memory }}`
+            Request memory: `${{ inputs.request_memory }}`
+            Root disk: `${{ inputs.root_disk_size }}`
+            Harvester image: `${{ inputs.harvester_image_id }}`
+            Network: `${{ inputs.network_name }}`
+            Port context: `${{ inputs.port_context }}`
+          add-paths: |
+            ${{ steps.render.outputs.output_path }}

@@ -1,0 +1,22 @@
+defaultNamespace: argocd
+name: harvester-rke2-argocd-apps
+labels:
+  platform.example.com/component: argocd-apps
+helm:
+  releaseName: argocd-apps
+  values:
+    repoURL: '${ get .ClusterAnnotations "platform.example.com/apps-repo-url" }'
+    targetRevision: '${ get .ClusterAnnotations "platform.example.com/apps-target-revision" }'
+    appsPath: '${ get .ClusterAnnotations "platform.example.com/apps-path" }'
+dependsOn:
+  - selector:
+      matchLabels:
+        platform.example.com/component: baseline
+    acceptedStates:
+      - Ready
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

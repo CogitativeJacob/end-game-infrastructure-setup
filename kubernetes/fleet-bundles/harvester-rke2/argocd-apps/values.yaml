@@ -1,0 +1,5 @@
+argocd:
+  namespace: argocd
+repoURL: https://github.com/example/end-game-infrastructure-setup.git
+targetRevision: main
+appsPath: kubernetes/helm/example-rke2-apps

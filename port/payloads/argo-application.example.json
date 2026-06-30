@@ -1,0 +1,15 @@
+{
+  "name": "whoami",
+  "cluster": "example-rke2",
+  "chart": "podinfo",
+  "repo_url": "https://stefanprodan.github.io/podinfo",
+  "target_revision": "6.7.1",
+  "namespace": "whoami",
+  "project": "default",
+  "ingress_domain": "",
+  "ingress_class": "nginx",
+  "cluster_issuer": "vault-acme",
+  "storage_class": "longhorn",
+  "destination_server": "https://kubernetes.default.svc",
+  "values": "replicaCount: 2"
+}

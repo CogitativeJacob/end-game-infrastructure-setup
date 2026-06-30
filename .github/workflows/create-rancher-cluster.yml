@@ -1,0 +1,203 @@
+name: Create Rancher Cluster
+
+on:
+  workflow_dispatch:
+    inputs:
+      cluster_name:
+        description: DNS-safe Rancher downstream cluster name
+        required: true
+        type: string
+      environment:
+        description: Environment label for the cluster
+        required: true
+        default: lab
+        type: string
+      base_domain:
+        description: Base DNS domain used to derive cluster and Argo hostnames
+        required: true
+        default: example.com
+        type: string
+      metallb_addresses:
+        description: Comma-separated MetalLB ranges or CIDRs
+        required: true
+        default: 192.0.2.200-192.0.2.210
+        type: string
+      enable_observability_stack:
+        description: Deploy the standard Longhorn, Prometheus, Loki, Tempo, and Alloy stack
+        required: true
+        default: true
+        type: boolean
+      observability_storage_class:
+        description: StorageClass used by observability components
+        required: true
+        default: longhorn
+        type: string
+      observability_object_storage_endpoint:
+        description: Object storage endpoint for Loki, Tempo, and Longhorn placeholders
+        required: true
+        default: 198.51.100.60:9000
+        type: string
+      observability_object_storage_region:
+        description: Object storage region for observability components
+        required: true
+        default: us-east-1
+        type: string
+      observability_object_storage_insecure:
+        description: Use insecure object storage endpoint connections
+        required: true
+        default: true
+        type: boolean
+      harvester_image_name:
+        description: Harvester image name, for example default/ubuntu-24-04-rke2
+        required: true
+        default: default/ubuntu-24-04-rke2
+        type: string
+      harvester_network_name:
+        description: Harvester network name, for example default/main
+        required: true
+        default: default/main
+        type: string
+      harvester_cloud_credential_secret_name:
+        description: Rancher cloud credential secret, for example cattle-global-data:cc-example
+        required: true
+        default: cattle-global-data:cc-example
+        type: string
+      harvester_vm_namespace:
+        description: Harvester VM namespace
+        required: true
+        default: default
+        type: string
+      harvester_ssh_user:
+        description: SSH user configured on provisioned nodes
+        required: true
+        default: ubuntu
+        type: string
+      rke2_version:
+        description: RKE2 version, for example v1.34.6+rke2r3
+        required: true
+        default: v1.34.6+rke2r3
+        type: string
+      machine_pool_name:
+        description: RKE2 machine pool name
+        required: true
+        default: all-roles
+        type: string
+      machine_pool_quantity:
+        description: Number of machines in the pool
+        required: true
+        default: "3"
+        type: string
+      machine_pool_cpu:
+        description: CPU cores per machine
+        required: true
+        default: "4"
+        type: string
+      machine_pool_memory_gi:
+        description: Memory per machine in Gi
+        required: true
+        default: "8"
+        type: string
+      machine_pool_disk_gi:
+        description: Root disk per machine in Gi
+        required: true
+        default: "60"
+        type: string
+      machine_pool_role_etcd:
+        description: Give the machine pool the etcd role
+        required: true
+        default: true
+        type: boolean
+      machine_pool_role_control_plane:
+        description: Give the machine pool the control-plane role
+        required: true
+        default: true
+        type: boolean
+      machine_pool_role_worker:
+        description: Give the machine pool the worker role
+        required: true
+        default: true
+        type: boolean
+      port_context:
+        description: Port run context
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  create-rancher-cluster:
+    name: Render and open PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Render Rancher cluster catalog entry
+        env:
+          CLUSTER_NAME: ${{ inputs.cluster_name }}
+          CLUSTER_ENVIRONMENT: ${{ inputs.environment }}
+          BASE_DOMAIN: ${{ inputs.base_domain }}
+          METALLB_ADDRESSES: ${{ inputs.metallb_addresses }}
+          ENABLE_OBSERVABILITY_STACK: ${{ inputs.enable_observability_stack }}
+          OBSERVABILITY_STORAGE_CLASS: ${{ inputs.observability_storage_class }}
+          OBSERVABILITY_OBJECT_STORAGE_ENDPOINT: ${{ inputs.observability_object_storage_endpoint }}
+          OBSERVABILITY_OBJECT_STORAGE_REGION: ${{ inputs.observability_object_storage_region }}
+          OBSERVABILITY_OBJECT_STORAGE_INSECURE: ${{ inputs.observability_object_storage_insecure }}
+          HARVESTER_IMAGE_NAME: ${{ inputs.harvester_image_name }}
+          HARVESTER_NETWORK_NAME: ${{ inputs.harvester_network_name }}
+          HARVESTER_CLOUD_CREDENTIAL_SECRET_NAME: ${{ inputs.harvester_cloud_credential_secret_name }}
+          HARVESTER_VM_NAMESPACE: ${{ inputs.harvester_vm_namespace }}
+          HARVESTER_SSH_USER: ${{ inputs.harvester_ssh_user }}
+          RKE2_VERSION: ${{ inputs.rke2_version }}
+          MACHINE_POOL_NAME: ${{ inputs.machine_pool_name }}
+          MACHINE_POOL_QUANTITY: ${{ inputs.machine_pool_quantity }}
+          MACHINE_POOL_CPU: ${{ inputs.machine_pool_cpu }}
+          MACHINE_POOL_MEMORY_GI: ${{ inputs.machine_pool_memory_gi }}
+          MACHINE_POOL_DISK_GI: ${{ inputs.machine_pool_disk_gi }}
+          MACHINE_POOL_ROLE_ETCD: ${{ inputs.machine_pool_role_etcd }}
+          MACHINE_POOL_ROLE_CONTROL_PLANE: ${{ inputs.machine_pool_role_control_plane }}
+          MACHINE_POOL_ROLE_WORKER: ${{ inputs.machine_pool_role_worker }}
+        run: python3 .github/scripts/render_rancher_cluster.py
+
+      - name: Render Argo app chart scaffold
+        env:
+          CLUSTER_NAME: ${{ inputs.cluster_name }}
+          CLUSTER_ENVIRONMENT: ${{ inputs.environment }}
+        run: python3 .github/scripts/render_rancher_app_chart.py
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: Add Rancher cluster ${{ inputs.cluster_name }}
+          branch: port/create-rancher-cluster-${{ inputs.cluster_name }}-${{ github.run_id }}
+          delete-branch: true
+          title: Add Rancher cluster ${{ inputs.cluster_name }}
+          body: |
+            Port self-service request generated a Rancher Harvester RKE2 cluster catalog entry.
+
+            Cluster: `${{ inputs.cluster_name }}`
+            Environment: `${{ inputs.environment }}`
+            Base domain: `${{ inputs.base_domain }}`
+            MetalLB addresses: `${{ inputs.metallb_addresses }}`
+            Observability stack: `${{ inputs.enable_observability_stack }}`
+            Observability storage class: `${{ inputs.observability_storage_class }}`
+            Observability object storage endpoint: `${{ inputs.observability_object_storage_endpoint }}`
+            Observability object storage region: `${{ inputs.observability_object_storage_region }}`
+            Observability object storage insecure: `${{ inputs.observability_object_storage_insecure }}`
+            Harvester image: `${{ inputs.harvester_image_name }}`
+            Harvester network: `${{ inputs.harvester_network_name }}`
+            RKE2 version: `${{ inputs.rke2_version }}`
+            Machine pool: `${{ inputs.machine_pool_name }}`
+            Quantity: `${{ inputs.machine_pool_quantity }}`
+            CPU: `${{ inputs.machine_pool_cpu }}`
+            Memory Gi: `${{ inputs.machine_pool_memory_gi }}`
+            Disk Gi: `${{ inputs.machine_pool_disk_gi }}`
+            Apps path: `kubernetes/helm/${{ inputs.cluster_name }}-apps`
+            Port context: `${{ inputs.port_context }}`
+          add-paths: |
+            terraform/rancher/environments/lab/clusters/${{ inputs.cluster_name }}.yaml
+            kubernetes/helm/${{ inputs.cluster_name }}-apps

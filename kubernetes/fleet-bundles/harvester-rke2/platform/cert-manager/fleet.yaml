@@ -1,0 +1,18 @@
+defaultNamespace: cert-manager
+name: harvester-rke2-cert-manager
+labels:
+  platform.example.com/component: cert-manager
+helm:
+  repo: https://charts.jetstack.io
+  chart: cert-manager
+  version: v1.16.2
+  releaseName: cert-manager
+  values:
+    crds:
+      enabled: true
+targets:
+  - name: harvester-rke2-clusters
+    clusterSelector:
+      matchLabels:
+        platform.example.com/family: rke2
+        platform: harvester

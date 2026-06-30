@@ -1,0 +1,6 @@
+rancher_api_url  = "https://rancher.management.k8s.example.com"
+rancher_insecure = false
+kube_context     = "management"
+
+# Prefer TF_VAR_rancher_token_key or a CI secret instead of committing this.
+rancher_token_key = null

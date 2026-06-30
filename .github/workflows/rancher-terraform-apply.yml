@@ -1,0 +1,155 @@
+name: Rancher Terraform Apply
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - closed
+    paths:
+      - "terraform/rancher/environments/lab/**"
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: rancher-lab-apply
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_ACCESS_KEY_ID: ${{ secrets.TF_STATE_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_STATE_SECRET_KEY }}
+  TF_VAR_rancher_api_url: ${{ secrets.RANCHER_API_URL }}
+  TF_VAR_rancher_insecure: ${{ vars.RANCHER_INSECURE || secrets.RANCHER_INSECURE || 'false' }}
+  RANCHER_TOKEN_KEY: ${{ secrets.RANCHER_TOKEN_KEY }}
+  RANCHER_KUBECONFIG_B64: ${{ secrets.RANCHER_KUBECONFIG_B64 }}
+  RANCHER_KUBE_CONTEXT: ${{ vars.RANCHER_KUBE_CONTEXT || secrets.RANCHER_KUBE_CONTEXT }}
+
+jobs:
+  terraform-apply:
+    name: Terraform apply reviewed plan
+    runs-on: self-hosted
+    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository }}
+    defaults:
+      run:
+        working-directory: terraform/rancher/environments/lab
+    steps:
+      - name: Checkout merged repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+      - name: Find matching plan workflow run
+        id: plan-run
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const headSha = context.payload.pull_request.head.sha;
+            const artifactName = `rancher-lab-tfplan-${headSha}`;
+
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner,
+              repo,
+              workflow_id: 'rancher-terraform-plan.yml',
+              event: 'pull_request',
+              status: 'success',
+              per_page: 100,
+            });
+
+            let matchingRun = null;
+
+            for (const run of runs) {
+              if (run.conclusion !== 'success') {
+                continue;
+              }
+
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner,
+                repo,
+                run_id: run.id,
+                per_page: 100,
+              });
+
+              const matchingArtifact = artifacts.find((artifact) => (
+                artifact.name === artifactName &&
+                !artifact.expired
+              ));
+
+              if (matchingArtifact) {
+                matchingRun = run;
+                break;
+              }
+            }
+
+            if (!matchingRun) {
+              core.setFailed(`No unexpired artifact named ${artifactName} found on a successful Rancher Terraform plan workflow run`);
+              return;
+            }
+
+            core.setOutput('run_id', String(matchingRun.id));
+            core.setOutput('artifact_name', artifactName);
+
+      - name: Download reviewed plan artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.plan-run.outputs.artifact_name }}
+          path: terraform/rancher/environments/lab
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.plan-run.outputs.run_id }}
+
+      - name: Configure Terraform credentials
+        shell: bash
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ]; then
+            echo "TF_STATE_ACCESS_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "TF_STATE_SECRET_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$TF_VAR_rancher_api_url" ]; then
+            echo "RANCHER_API_URL secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$RANCHER_TOKEN_KEY" ]; then
+            echo "RANCHER_TOKEN_KEY secret is required" >&2
+            exit 1
+          fi
+
+          if [ -z "$RANCHER_KUBECONFIG_B64" ]; then
+            echo "RANCHER_KUBECONFIG_B64 secret is required" >&2
+            exit 1
+          fi
+
+          if [ ! -f tfplan ]; then
+            echo "Reviewed Terraform plan artifact did not download to terraform/rancher/environments/lab/tfplan" >&2
+            exit 1
+          fi
+
+          kubeconfig_dir="$RUNNER_TEMP/rancher-kubeconfig"
+          mkdir -p "$kubeconfig_dir"
+          printf '%s' "$RANCHER_KUBECONFIG_B64" | base64 -d > "$kubeconfig_dir/config"
+          chmod 600 "$kubeconfig_dir/config"
+
+          echo "TF_VAR_kubeconfig_path=$kubeconfig_dir/config" >> "$GITHUB_ENV"
+          echo "TF_VAR_rancher_token_key=$RANCHER_TOKEN_KEY" >> "$GITHUB_ENV"
+          if [ -n "$RANCHER_KUBE_CONTEXT" ]; then
+            echo "TF_VAR_kube_context=$RANCHER_KUBE_CONTEXT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Terraform init
+        run: terraform init -input=false
+
+      - name: Terraform apply reviewed plan
+        run: terraform apply -input=false -auto-approve tfplan

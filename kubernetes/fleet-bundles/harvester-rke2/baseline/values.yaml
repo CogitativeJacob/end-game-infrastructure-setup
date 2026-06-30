@@ -1,0 +1,14 @@
+argocd:
+  namespace: argocd
+
+ingress:
+  serviceName: ingress-nginx-controller
+  namespace: ingress-nginx
+  loadBalancerIP: ""
+
+repoCredentials:
+  enabled: false
+  secretName: argocd-repo-creds
+  repoURL: https://github.com/example/end-game-infrastructure-setup.git
+  username: git
+  password: <replace-me>

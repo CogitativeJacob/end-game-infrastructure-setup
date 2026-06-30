@@ -1,0 +1,67 @@
+destination:
+  server: https://kubernetes.default.svc
+
+cluster:
+  name: example-rke2
+  baseDomain: example.com
+  k8sDomain: example-rke2.k8s.example.com
+
+ingress:
+  className: nginx
+  clusterIssuer: vault-acme
+
+repositories:
+  grafana:
+    url: https://grafana.github.io/helm-charts
+  prometheusCommunity:
+    url: https://prometheus-community.github.io/helm-charts
+  longhorn:
+    url: https://charts.longhorn.io
+  infrastructure:
+    url: https://github.com/example/end-game-infrastructure-setup.git
+    targetRevision: main
+
+chartVersions:
+  longhorn: 1.11.0
+  kubePrometheusStack: 81.4.2
+  loki: 6.51.0
+  tempoDistributed: 1.61.3
+  alloy: 1.5.3
+
+observability:
+  storageClass: longhorn
+  dnsService: rke2-coredns-rke2-coredns
+  clusterDomain: cluster.local
+  prometheus:
+    retentionSize: 20GiB
+    storageSize: 20Gi
+    alertmanagerStorageSize: 2Gi
+  grafana:
+    adminUser: admin
+    adminPassword: REPLACE_WITH_GRAFANA_ADMIN_PASSWORD
+    storageSize: 2Gi
+  objectStorage:
+    endpoint: 198.51.100.60:9000
+    region: us-east-1
+    insecure: true
+    accessKeyId: REPLACE_WITH_OBJECT_STORAGE_ACCESS_KEY
+    secretAccessKey: REPLACE_WITH_OBJECT_STORAGE_SECRET_KEY
+    loki:
+      chunksBucket: example-rke2-loki-chunks
+      rulerBucket: example-rke2-loki-ruler
+      adminBucket: example-rke2-loki-admin
+    tempo:
+      bucket: example-rke2-tempo-traces
+    longhorn:
+      backupBucket: example-rke2-longhorn-backups
+      credentialSecretName: longhorn-backup-credentials
+
+# Public users can put chart-specific overrides here. These values are appended
+# to each Application valuesObject, so use them for settings not already modeled
+# above or for intentionally overriding example defaults.
+extraValues:
+  longhorn: {}
+  kubePrometheusStack: {}
+  loki: {}
+  tempoDistributed: {}
+  alloy: {}

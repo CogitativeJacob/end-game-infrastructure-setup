@@ -1,0 +1,11 @@
+{{- if and .Values.rancher.privateCA .Values.rancher.caCertificate }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Values.rancher.caSecretName }}
+  namespace: cattle-system
+type: Opaque
+stringData:
+  cacerts.pem: |
+{{ .Values.rancher.caCertificate | indent 4 }}
+{{- end }}
